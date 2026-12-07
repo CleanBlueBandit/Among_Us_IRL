@@ -8,7 +8,7 @@ import { logDebug, logError, logWarn } from './server/log.js';
 import { eligibleUnits, loadTaskLibrary } from './server/tasks.js';
 import { app, httpServer } from './server/core.js';
 import { alarmVoice, loadSoundRoutes } from './server/sounds.js';
-import { ensureGameFile } from './server/store.js';
+import { flushGameSync, openGameStore } from './server/store.js';
 import { blockHtmlFiles, jsonBody, scanDefence } from './server/middleware.js';
 import './server/sockets.js';   // registers the socket.io events
 import authRoutes from './server/routes/auth.js';
@@ -34,7 +34,7 @@ async function haltScript(){
 
 // Up to this line
 
-await ensureGameFile();
+await openGameStore();
 await loadSoundRoutes();
 
 // ---- Middleware (order matters) ----
@@ -56,6 +56,20 @@ app.use(devRoutes);   // Test players / stations and the full reset
 
 // Last: requests no route answered.
 app.use(scanDefence);
+
+// ---- Shutting down ----
+// The game is kept in memory (server/store.js), so write it to game.json before exiting.
+function shutdown(reason, code) {
+    logDebug(`${reason}: saving game.json and shutting down.`);
+    flushGameSync();
+    process.exit(code);
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => shutdown(signal, 0));
+// nodemon restarts the server with SIGUSR2 and waits for it to come back.
+process.once('SIGUSR2', () => { logDebug('SIGUSR2 (nodemon restart): saving game.json.'); flushGameSync(); process.kill(process.pid, 'SIGUSR2'); });
+// A crash still ends the server, but the last saved game is written first.
+process.on('uncaughtException', e => { logError('Crashed:', e); shutdown('Crash', 1); });
+process.on('unhandledRejection', e => { logError('Crashed (unhandled promise rejection):', e); shutdown('Crash', 1); });
 
 // With TASK_LINK_BASE and REDIRECT_API_TOKEN set, tell the redirect service where this server is,
 // so the printed task QR codes follow it to a new IP or port without editing anything on Vercel.

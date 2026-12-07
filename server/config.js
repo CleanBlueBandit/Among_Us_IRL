@@ -2,7 +2,7 @@
 import path from 'path';
 import { ROOT } from '../scripts/taskStore.js';
 import 'dotenv/config';
-import { logDebug, logError } from './log.js';
+import { logDebug, logError, logWarn } from './log.js';
 
 export const btoActive = true;
 
@@ -39,6 +39,19 @@ if(ic > 0){
 else{
     logDebug("All .env variables present.");
 }
+
+// How often (in seconds) the game, kept in memory, is backed up to game.json. Optional, default 300.
+// 0 writes game.json on every change instead.
+export const GAME_SAVE_INTERVAL = (() => {
+    const raw = (process.env.GAME_SAVE_INTERVAL ?? '').trim();
+    if (raw === '') return 300;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) {
+        logWarn(`GAME_SAVE_INTERVAL must be a number of seconds (0 or more), not "${raw}". Using 300.`);
+        return 300;
+    }
+    return n;
+})();
 
 export const DEFAULT_SETTINGS = {
     impostors: 2,

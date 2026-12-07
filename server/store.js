@@ -1,6 +1,7 @@
-// game.json: loading, saving (and broadcasting what changed) and the game lock.
+// The game state: kept in memory, backed up to game.json; saving broadcasts what changed. And the game lock.
 import fs from 'fs/promises';
-import { DEFAULT_GAME_STATE, DEFAULT_SABOTAGES, DEFAULT_SETTINGS } from './config.js';
+import { renameSync, rmSync, writeFileSync } from 'fs';
+import { DEFAULT_GAME_STATE, DEFAULT_SABOTAGES, DEFAULT_SETTINGS, GAME_SAVE_INTERVAL } from './config.js';
 import { logDebug, logError } from './log.js';
 import { io } from './core.js';
 import { selfView } from './players.js';
@@ -36,8 +37,16 @@ export function bareMap(obj) {
 
 
 
+// ---- The game lives in memory ----
+// game.json is read once at startup. After that loadGame() and saveGame() only touch this copy, and the
+// file is a backup: written every GAME_SAVE_INTERVAL seconds when something changed, and on shutdown or a
+// crash. It's kept as JSON text, so every loadGame() still gets its own fresh object, exactly like reading
+// the file did: changes only count once they're saved.
+let gameJson = null;
+let unsaved = false;      // changed since the last write to game.json
+
 // Called once at startup (server.js): a fresh install starts from default.json.
-export async function ensureGameFile() {
+export async function openGameStore() {
     try {
         await fs.access("./game.json");
         logDebug(`game.json detected, proceeding.`);
@@ -45,12 +54,19 @@ export async function ensureGameFile() {
         await fs.copyFile("./default.json", "./game.json");
         logDebug(`game.json missing, copying data from default.json`);
     }
+    gameJson = await fs.readFile('./game.json', 'utf-8');
+    if (GAME_SAVE_INTERVAL > 0) {
+        setInterval(backupGame, GAME_SAVE_INTERVAL * 1000).unref();
+        logDebug(`The game is kept in memory; game.json is written every ${GAME_SAVE_INTERVAL}s when it changed, and on shutdown.`);
+    } else {
+        logDebug(`GAME_SAVE_INTERVAL is 0: game.json is written on every change.`);
+    }
 }
 
 export async function loadGame() {
     try {
         
-        const rawData = await fs.readFile('./game.json', 'utf-8');
+        const rawData = gameJson ?? await fs.readFile('./game.json', 'utf-8');
         const data = JSON.parse(rawData);
 
         if (!data.players) data.players = {};
@@ -111,9 +127,38 @@ async function writeGameFile(json) {
     }
 }
 
+// One write at a time, in order, so an older copy never lands after a newer one.
+let writing = Promise.resolve();
+function queueWrite(json) {
+    writing = writing.then(() => writeGameFile(json)).catch(e => { unsaved = true; logError('Writing game.json failed (will try again):', e); });
+    return writing;
+}
+
+// The timed backup: writes game.json if anything changed since the last write.
+export async function backupGame() {
+    if (!unsaved || gameJson === null) return;
+    unsaved = false;
+    await queueWrite(gameJson);
+}
+
+// On shutdown or a crash (server.js): there's no time to wait, so this writes synchronously.
+export function flushGameSync() {
+    if (!unsaved || gameJson === null) return;
+    const tmp = `./game.json.${process.pid}.final.tmp`;
+    try {
+        writeFileSync(tmp, gameJson, 'utf-8');
+        renameSync(tmp, './game.json');
+    } catch (e) {
+        try { rmSync(tmp, { force: true }); writeFileSync('./game.json', gameJson, 'utf-8'); } catch (e2) { console.error('Could not write game.json:', e2); return; }
+    }
+    unsaved = false;
+}
+
 export async function saveGame(data) {
     commsDown = commsSabotaged(data);
-    await writeGameFile(JSON.stringify(data, null, 2));
+    gameJson = JSON.stringify(data, null, 2);
+    if (GAME_SAVE_INTERVAL > 0) unsaved = true;
+    else await queueWrite(gameJson);
     pushStationSounds(data);   // the alarms follow the saved state
     io.emit('game_data_request', data.gameState);
     io.emit('servers_data_request', serversView(data.servers));
