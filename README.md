@@ -41,7 +41,7 @@ The `.env` file must sit in the same working directory the server process is lau
 
 #### Bcrypt
 
-To get the 10 salt round hash, uncomment from line **36 to 41**, you will get your hash in the **console**
+To get the 10 salt round hash, uncomment lines **30 to 33** of `server.js`, you will get your hash in the **console**
 
 > If you dont feel like doing the bcrypt step, you can skip it. The script will default to password "Amogus"
 
@@ -554,6 +554,39 @@ Everything is set in `voice.json` next to `server.js`. It is read each time an a
 ## Testing minigames
 
 In the host lobby, **Test minigames** opens a test bench (host only): every minigame in `minigames/` (and any `_draft` files) can be played in a phone, sideways phone or tablet sized frame, with a timer and a "finished" signal. Nothing is recorded in a game, and `fuel_engine` gets a pretend tank you can set to full or empty. Mark each one "Works" or "Has a problem" with a note; the marks are kept in that browser.
+
+## Code layout
+
+`server.js` starts the server: it loads the middleware and routes in order and starts listening. Everything else is in `server/`:
+
+| File | What's in it |
+| --- | --- |
+| `server/config.js` | Settings from .env, the game defaults, and paths. |
+| `server/log.js` | Logging to the console, debug.log and error.log. |
+| `server/core.js` | The Express app, the HTTP server and socket.io. Every other module shares these. |
+| `server/store.js` | game.json: loading, saving (and broadcasting what changed) and the game lock. |
+| `server/players.js` | Players: their public ids and views, names, removing someone, coming back after a restart. |
+| `server/devices.js` | The station devices (O2, reactor, emergency, communications): roles and status. |
+| `server/sounds.js` | Station sounds: which device plays what, the alarm voice and the win sound. |
+| `server/tasks.js` | Tasks: picking them at game start and checking a scanned QR code. |
+| `server/sabotage.js` | Sabotages: O2, reactor and communications, their countdowns and fixes. |
+| `server/meetings.js` | Emergency meetings: gathering, voting and the result. |
+| `server/win.js` | Win checks: impostors outnumber the crew, all impostors gone, all tasks done. |
+| `server/floorplan.js` | The floor plan (map/map.json): reading and checking it. |
+| `server/sockets.js` | Every socket.io event. Importing this file registers them. |
+| `server/middleware.js` | Middleware: blocking direct .html access, the JSON body parser, the scan defence. |
+| `server/routes/auth.js` | Routes: joining, host login and logout. |
+| `server/routes/game.js` | Routes: the lobby, starting, ending and restarting a game, and the game pages. |
+| `server/routes/stations.js` | Routes: the station devices, the reactor override and the station sound settings. |
+| `server/routes/players.js` | Routes: the host's Players page. |
+| `server/routes/help.js` | Routes: the help pages (src/*.md). |
+| `server/routes/tasks.js` | Routes: scanning a task QR code and completing the minigame. |
+| `server/routes/floorplan.js` | Routes: the floor plan editor and the tablets' map. |
+| `server/routes/minigames.js` | Routes: the minigame test bench. |
+| `server/routes/dev.js` | Routes: test players and stations, and the full reset. |
+| `server/state.js` | Runtime values that more than one module changes (see the comment at its top). |
+
+Routes are Express routers, mounted in `server.js`. Every other file exports plain functions and values. The task library (`scripts/taskStore.js`), the alarm voice (`scripts/alarmVoice.js`) and the result pages (`winscreen.js`, `rolereveal.js`, `taskresult.js`) are where they were.
 
 ## Important security note
 This server is meant to be hosted on **localhost only**. Several serious vulnerabilities are present intentionally, because I didnt bother to fix them. (It aint like im building this for a megacorporation or something)
