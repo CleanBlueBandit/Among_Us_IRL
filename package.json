@@ -8,6 +8,7 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "task-links": "node scripts/taskLinks.js",
+    "reload-game": "node scripts/reloadGame.js",
     "verify:floorplan": "node scripts/verifyFloorplan.js"
   },
   "keywords": [],

@@ -1,14 +1,15 @@
 import 'dotenv/config';
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import readline from 'readline';
 import bcrypt from 'bcrypt';   // only for the password hash step below
 import { baseUrl } from './scripts/taskStore.js';
-import { IP, PORT, protocol } from './server/config.js';
+import { GAME_FILE_EDITS, IP, PORT, protocol } from './server/config.js';
 import { logDebug, logError, logWarn } from './server/log.js';
 import { eligibleUnits, loadTaskLibrary } from './server/tasks.js';
 import { app, httpServer } from './server/core.js';
 import { alarmVoice, loadSoundRoutes } from './server/sounds.js';
-import { flushGameSync, openGameStore } from './server/store.js';
+import { flushGameSync, openGameStore, reloadGameFromFile } from './server/store.js';
 import { blockHtmlFiles, jsonBody, scanDefence } from './server/middleware.js';
 import './server/sockets.js';   // registers the socket.io events
 import authRoutes from './server/routes/auth.js';
@@ -56,6 +57,13 @@ app.use(devRoutes);   // Test players / stations and the full reset
 
 // Last: requests no route answered.
 app.use(scanDefence);
+
+// GAME_FILE_EDITS: type "reload" in this terminal after editing game.json.
+if (GAME_FILE_EDITS && process.stdin.isTTY) {
+    readline.createInterface({ input: process.stdin }).on('line', async line => {
+        if (line.trim().toLowerCase() === 'reload') logDebug((await reloadGameFromFile()).message);
+    });
+}
 
 // ---- Shutting down ----
 // The game is kept in memory (server/store.js), so write it to game.json before exiting.

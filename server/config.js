@@ -40,18 +40,23 @@ else{
     logDebug("All .env variables present.");
 }
 
-// How often (in seconds) the game, kept in memory, is backed up to game.json. Optional, default 300.
+// How often (in seconds) the game, kept in memory, is backed up to game.json. Optional, default 60.
 // 0 writes game.json on every change instead.
 export const GAME_SAVE_INTERVAL = (() => {
     const raw = (process.env.GAME_SAVE_INTERVAL ?? '').trim();
-    if (raw === '') return 300;
+    if (raw === '') return 60;
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0) {
-        logWarn(`GAME_SAVE_INTERVAL must be a number of seconds (0 or more), not "${raw}". Using 300.`);
-        return 300;
+        logWarn(`GAME_SAVE_INTERVAL must be a number of seconds (0 or more), not "${raw}". Using 60.`);
+        return 60;
     }
     return n;
 })();
+
+// GAME_FILE_EDITS=true: for testing by editing game.json by hand. game.json is then written on every
+// change (so it always shows the live game), and `npm run reload-game` (or typing "reload" in the server's
+// terminal) loads your edited file into the running server.
+export const GAME_FILE_EDITS = /^(1|true|yes|on)$/i.test((process.env.GAME_FILE_EDITS ?? '').trim());
 
 export const DEFAULT_SETTINGS = {
     impostors: 2,

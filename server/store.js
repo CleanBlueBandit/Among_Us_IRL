@@ -1,7 +1,7 @@
 // The game state: kept in memory, backed up to game.json; saving broadcasts what changed. And the game lock.
 import fs from 'fs/promises';
 import { renameSync, rmSync, writeFileSync } from 'fs';
-import { DEFAULT_GAME_STATE, DEFAULT_SABOTAGES, DEFAULT_SETTINGS, GAME_SAVE_INTERVAL } from './config.js';
+import { DEFAULT_GAME_STATE, DEFAULT_SABOTAGES, DEFAULT_SETTINGS, GAME_FILE_EDITS, GAME_SAVE_INTERVAL } from './config.js';
 import { logDebug, logError } from './log.js';
 import { io } from './core.js';
 import { selfView } from './players.js';
@@ -44,6 +44,9 @@ export function bareMap(obj) {
 // the file did: changes only count once they're saved.
 let gameJson = null;
 let unsaved = false;      // changed since the last write to game.json
+// With GAME_FILE_EDITS on, every change is written straight away, so a hand edit starts from the live game
+// and no timed backup can overwrite it before it's reloaded.
+const writeEveryChange = GAME_FILE_EDITS || GAME_SAVE_INTERVAL === 0;
 
 // Called once at startup (server.js): a fresh install starts from default.json.
 export async function openGameStore() {
@@ -55,11 +58,13 @@ export async function openGameStore() {
         logDebug(`game.json missing, copying data from default.json`);
     }
     gameJson = await fs.readFile('./game.json', 'utf-8');
-    if (GAME_SAVE_INTERVAL > 0) {
+    if (GAME_FILE_EDITS) {
+        logDebug(`GAME_FILE_EDITS is on: game.json is written on every change. After editing it, run "npm run reload-game" (or type "reload" here).`);
+    } else if (writeEveryChange) {
+        logDebug(`GAME_SAVE_INTERVAL is 0: game.json is written on every change.`);
+    } else {
         setInterval(backupGame, GAME_SAVE_INTERVAL * 1000).unref();
         logDebug(`The game is kept in memory; game.json is written every ${GAME_SAVE_INTERVAL}s when it changed, and on shutdown.`);
-    } else {
-        logDebug(`GAME_SAVE_INTERVAL is 0: game.json is written on every change.`);
     }
 }
 
@@ -134,6 +139,25 @@ function queueWrite(json) {
     return writing;
 }
 
+// GAME_FILE_EDITS: load game.json (edited by hand) into the running server, and send it to every page.
+// A file that isn't valid JSON is refused, so the live game is never swapped for the defaults.
+export async function reloadGameFromFile() {
+    if (!GAME_FILE_EDITS) return { ok: false, message: 'Reloading is off. Set GAME_FILE_EDITS=true in .env and restart the server.' };
+    return withGameLock(async () => {
+        let text;
+        try {
+            text = await fs.readFile('./game.json', 'utf-8');
+            JSON.parse(text);
+        } catch (e) {
+            return { ok: false, message: `game.json can't be loaded (${e.message}). The running game is unchanged.` };
+        }
+        gameJson = text;
+        await saveGame(await loadGame());   // tidies it up like any load, and updates every page
+        logDebug('Reloaded game.json (edited by hand).');
+        return { ok: true, message: 'Reloaded game.json.' };
+    });
+}
+
 // The timed backup: writes game.json if anything changed since the last write.
 export async function backupGame() {
     if (!unsaved || gameJson === null) return;
@@ -157,8 +181,8 @@ export function flushGameSync() {
 export async function saveGame(data) {
     commsDown = commsSabotaged(data);
     gameJson = JSON.stringify(data, null, 2);
-    if (GAME_SAVE_INTERVAL > 0) unsaved = true;
-    else await queueWrite(gameJson);
+    if (writeEveryChange) await queueWrite(gameJson);
+    else unsaved = true;
     pushStationSounds(data);   // the alarms follow the saved state
     io.emit('game_data_request', data.gameState);
     io.emit('servers_data_request', serversView(data.servers));

@@ -5,7 +5,7 @@ import { DEFAULT_GAME_STATE, DEFAULT_SABOTAGES, DEFAULT_SETTINGS, IP, PORT, btoA
 import { logDebug } from '../log.js';
 import { io } from '../core.js';
 import { state } from '../state.js';
-import { bareMap, loadGame, saveGame } from '../store.js';
+import { bareMap, loadGame, reloadGameFromFile, saveGame } from '../store.js';
 import { isHostSession } from '../players.js';
 import { serversView } from '../devices.js';
 import { clearAllSabotageTimers } from '../sabotage.js';
@@ -16,6 +16,14 @@ const router = express.Router();
 router.post(`/env`, (req, res) => {
     return res.json({ip:IP, port:PORT});
 })
+
+// GAME_FILE_EDITS: `npm run reload-game` calls this on the server's own computer. The host can call it too.
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+router.post('/game/reload', async (req, res) => {
+    if (!LOOPBACK.has(req.socket.remoteAddress) && !isHostSession(await loadGame(), req.cookies.session)) return res.sendStatus(403);
+    const result = await reloadGameFromFile();
+    return res.status(result.ok ? 200 : 409).json(result);
+});
 
 router.post("/addDummyPlayers", async (req, res) => {
     const data = await loadGame();
