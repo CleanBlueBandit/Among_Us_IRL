@@ -21,7 +21,7 @@ Every player needs a mobile device to carry around and complete tasks on.
 Every method below needs the server to know its IP, port, protocol, and password hash - that all comes from a single `.env` file. Do this step first, regardless of how you end up running the server.
 
 - Download the project and run `npm install`.
-- Create a `.env` file at the project root:
+- Create a `.env` file at the project root. The easiest way is to copy `.env.example` to `.env` (it lists every setting, with the optional ones commented out) and fill it in. The required part looks like this:
 
 ```
 PORT = {your port}
